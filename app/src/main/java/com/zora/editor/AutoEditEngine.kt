@@ -13,9 +13,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.text.SpannableString
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.TextOverlay
 import androidx.media3.effect.RgbFilter
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -37,6 +40,7 @@ class AutoEditEngine(private val context: Context) {
         photoDurationSeconds: Int = 4,
         soundtrack: Uri? = null,
         introTitle: String = "",
+        overlayText: String = "",
         onStarted: () -> Unit,
         onSuccess: (Uri) -> Unit,
         onFailure: (String) -> Unit
@@ -53,6 +57,7 @@ class AutoEditEngine(private val context: Context) {
         val videoEffects = buildList {
             add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT))
             if (filter == "Hitam putih") add(RgbFilter.createGrayscaleFilter())
+            if (overlayText.isNotBlank()) add(OverlayEffect(listOf(TextOverlay.createStaticTextOverlay(SpannableString(overlayText.trim())))))
         }
         val introFile = if (introTitle.isNotBlank()) createIntroCard(introTitle.trim(), width, height) else null
         val editedItems = try {
