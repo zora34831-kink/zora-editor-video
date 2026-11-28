@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.effect.Presentation
@@ -27,6 +28,8 @@ class AutoEditEngine(private val context: Context) {
         quality: String = "1080p",
         ratio: String = "9:16",
         filter: String = "Normal",
+        photoDurationSeconds: Int = 4,
+        soundtrack: Uri? = null,
         onStarted: () -> Unit,
         onSuccess: (Uri) -> Unit,
         onFailure: (String) -> Unit
@@ -48,7 +51,7 @@ class AutoEditEngine(private val context: Context) {
             sources.mapNotNull { uri ->
                 val mime = context.contentResolver.getType(uri).orEmpty()
                 val item = when {
-                    mime.startsWith("image/") -> MediaItem.Builder().setUri(uri).setImageDurationMs(3_500).build()
+                    mime.startsWith("image/") -> MediaItem.Builder().setUri(uri).setImageDurationMs(photoDurationSeconds * 1_000L).build()
                     mime.startsWith("video/") -> MediaItem.fromUri(uri)
                     else -> null
                 }
@@ -65,8 +68,17 @@ class AutoEditEngine(private val context: Context) {
         }
         val outputDir = File(context.cacheDir, "zora_exports").apply { mkdirs() }
         val outputFile = File(outputDir, "ZORA_AUTO_EDIT_${System.currentTimeMillis()}.mp4")
-        val sequence = EditedMediaItemSequence.Builder(editedItems).build()
-        val composition = Composition.Builder(listOf(sequence)).build()
+        val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(editedItems)
+        val sequences = mutableListOf(videoSequence)
+        if (soundtrack != null) {
+            val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(soundtrack)).build()
+            val musicSequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+                .addItems(listOf(audioItem))
+                .setIsLooping(true)
+                .build()
+            sequences.add(musicSequence)
+        }
+        val composition = Composition.Builder(sequences).build()
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 try { onSuccess(publishVideo(outputFile)) }
