@@ -11,13 +11,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,9 +29,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import android.widget.FrameLayout
 
 private val Night = Color(0xFF071321)
 private val Panel = Color(0xFF102337)
+private val PanelLight = Color(0xFF18334A)
 private val Cyan = Color(0xFF42DDF5)
 private val Muted = Color(0xFF91A5B8)
 
@@ -43,8 +51,12 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ZoraEditorApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var media by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var status by remember { mutableStateOf("Pilih foto dan video untuk memulai proyek.") }
+    var status by remember { mutableStateOf("Pilih beberapa foto dan video. Semua proses dilakukan di perangkat.") }
+    var exporting by remember { mutableStateOf(false) }
+    var exported by remember { mutableStateOf(false) }
+
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -56,9 +68,34 @@ private fun ZoraEditorApp() {
             data?.data?.let { add(it) }
         }.distinct()
         if (found.isNotEmpty()) {
+            found.forEach { uri ->
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Exception) { }
+            }
             media = found
-            status = "${found.size} media berhasil ditambahkan. Siap disusun."
+            exported = false
+            status = "${found.size} media siap diproses. Urutan mengikuti pilihan di galeri."
         }
+    }
+
+    val firstVideo = remember(media) {
+        media.firstOrNull { context.contentResolver.getType(it)?.startsWith("video/") == true }
+    }
+    val previewPlayer = remember(firstVideo) {
+        firstVideo?.let {
+            ExoPlayer.Builder(context).build().apply {
+                setMediaItem(MediaItem.fromUri(it))
+                prepare()
+                playWhenReady = false
+            }
+        }
+    }
+    DisposableEffect(previewPlayer) {
+        onDispose { previewPlayer?.release() }
     }
 
     MaterialTheme(
@@ -74,29 +111,40 @@ private fun ZoraEditorApp() {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
-                contentPadding = PaddingValues(top = 28.dp, bottom = 32.dp)
+                contentPadding = PaddingValues(top = 26.dp, bottom = 36.dp)
             ) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("ZORA", color = Cyan, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                            Text("EDITOR", color = Color.White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black)
-                            Text("Bikin video dari momen terbaikmu.", color = Muted)
+                            Text("EDITOR VIDEO", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
+                            Text("Cerita terbaikmu, dirangkai otomatis.", color = Muted)
                         }
-                        Icon(Icons.Rounded.Movie, null, tint = Cyan, modifier = Modifier.size(48.dp))
+                        Icon(Icons.Rounded.Movie, null, tint = Cyan, modifier = Modifier.size(46.dp))
                     }
                 }
+
                 item {
                     Box(
                         Modifier.fillMaxWidth()
-                            .background(Brush.linearGradient(listOf(Color(0xFF173B53), Panel)), RoundedCornerShape(28.dp))
-                            .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(28.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFF1A4058), Panel)), RoundedCornerShape(28.dp))
+                            .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(28.dp))
                             .padding(20.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(Icons.Rounded.AutoAwesome, null, tint = Cyan, modifier = Modifier.size(30.dp))
-                            Text("AUTO EDIT", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Pilih foto dan video. ZORA akan menyiapkan proyek untuk proses penyusunan otomatis.", color = Muted)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.AutoAwesome, null, tint = Cyan, modifier = Modifier.size(28.dp))
+                                Spacer(Modifier.width(9.dp))
+                                Text("AUTO EDIT", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.weight(1f))
+                                Surface(color = Cyan.copy(alpha = .14f), shape = RoundedCornerShape(50)) {
+                                    Text("OTOMATIS", color = Cyan, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Text(
+                                "Gabungkan foto dan video menjadi satu MP4. Foto tampil 3,5 detik, video mempertahankan suara aslinya.",
+                                color = Muted
+                            )
                             Button(
                                 onClick = {
                                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -104,11 +152,13 @@ private fun ZoraEditorApp() {
                                         type = "*/*"
                                         putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
                                         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                                     }
                                     picker.launch(intent)
                                 },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night)
+                                modifier = Modifier.fillMaxWidth().height(52.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night),
+                                shape = RoundedCornerShape(16.dp)
                             ) {
                                 Icon(Icons.Rounded.Add, null)
                                 Spacer(Modifier.width(8.dp))
@@ -117,41 +167,153 @@ private fun ZoraEditorApp() {
                         }
                     }
                 }
+
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.PhotoLibrary, null, tint = Cyan)
                         Spacer(Modifier.width(8.dp))
-                        Text("MEDIA DIPILIH", fontWeight = FontWeight.Bold)
+                        Text("MEDIA PROYEK", fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
                         Text("${media.size} item", color = Muted)
                     }
                 }
+
                 if (media.isEmpty()) {
                     item {
                         Box(
-                            Modifier.fillMaxWidth().height(130.dp)
+                            Modifier.fillMaxWidth().height(145.dp)
                                 .background(Panel, RoundedCornerShape(22.dp))
                                 .border(1.dp, Color.White.copy(alpha = .07f), RoundedCornerShape(22.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Rounded.VideoLibrary, null, tint = Muted, modifier = Modifier.size(32.dp))
+                                Icon(Icons.Rounded.VideoLibrary, null, tint = Muted, modifier = Modifier.size(34.dp))
                                 Spacer(Modifier.height(8.dp))
                                 Text("Belum ada media", color = Muted)
+                                Text("Pilih foto atau video dari galeri", color = Muted, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                 } else {
-                    items(media) { uri ->
-                        Text(uri.lastPathSegment ?: uri.toString(), color = Color.White, maxLines = 1)
+                    itemsIndexed(media) { index, uri ->
+                        val mime = context.contentResolver.getType(uri).orEmpty()
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(Panel, RoundedCornerShape(16.dp))
+                                .border(1.dp, Color.White.copy(alpha = .06f), RoundedCornerShape(16.dp))
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                if (mime.startsWith("video/")) Icons.Rounded.Movie else Icons.Rounded.PhotoLibrary,
+                                null, tint = Cyan
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(if (mime.startsWith("video/")) "VIDEO ${index + 1}" else "FOTO ${index + 1}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text(uri.lastPathSegment?.substringAfterLast('/') ?: "Media dipilih", color = Muted, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("${index + 1}", color = Cyan, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
+
+                if (previewPlayer != null) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.PlayCircle, null, tint = Cyan)
+                            Spacer(Modifier.width(8.dp))
+                            Text("PREVIEW VIDEO", fontWeight = FontWeight.Bold)
+                        }
+                        AndroidView(
+                            factory = { viewContext ->
+                                PlayerView(viewContext).apply {
+                                    player = previewPlayer
+                                    useController = true
+                                    layoutParams = FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.MATCH_PARENT,
+                                        FrameLayout.LayoutParams.WRAP_CONTENT
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(220.dp)
+                                .background(Color.Black, RoundedCornerShape(18.dp))
+                        )
+                        Text("Preview ini memutar video pertama yang dipilih. Hasil gabungan tersedia setelah ekspor.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
                 item {
-                    Text(status, color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        onClick = {
+                            if (!exporting && media.isNotEmpty()) {
+                                AutoEditEngine(context).export(
+                                    sources = media,
+                                    onStarted = {
+                                        exporting = true
+                                        exported = false
+                                        status = "Sedang menyusun media dan merender MP4. Jangan tutup aplikasi dulu."
+                                    },
+                                    onSuccess = { uri ->
+                                        exporting = false
+                                        exported = true
+                                        status = "Selesai! Video tersimpan di Galeri > Movies > ZORA EDITOR. (${uri.lastPathSegment ?: "MP4"})"
+                                    },
+                                    onFailure = { message ->
+                                        exporting = false
+                                        status = "Ekspor gagal: $message"
+                                    }
+                                )
+                            }
+                        },
+                        enabled = media.isNotEmpty() && !exporting,
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Cyan,
+                            contentColor = Night,
+                            disabledContainerColor = PanelLight,
+                            disabledContentColor = Muted
+                        ),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        if (exporting) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Night)
+                            Spacer(Modifier.width(10.dp))
+                            Text("SEDANG MEMBUAT VIDEO...")
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, null)
+                            Spacer(Modifier.width(9.dp))
+                            Text("BUAT VIDEO OTOMATIS", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (exporting) {
+                    item {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Cyan,
+                            trackColor = PanelLight
+                        )
+                    }
+                }
+
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(if (exported) Icons.Rounded.CheckCircle else Icons.Rounded.AutoAwesome, null, tint = if (exported) Cyan else Muted)
+                        Spacer(Modifier.width(10.dp))
+                        Text(status, color = if (exported) Color.White else Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                item {
                     Text(
-                        "Fondasi import media sudah tersedia. Mesin Auto Edit dan export MP4 akan dibangun pada tahap berikutnya.",
+                        "Pemrosesan dilakukan langsung di perangkat. Hasil ekspor berupa MP4; waktu render bergantung pada jumlah, resolusi, dan durasi media.",
                         color = Muted,
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.labelSmall
                     )
                 }
             }
