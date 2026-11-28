@@ -67,6 +67,7 @@ private fun ZoraEditorApp() {
     var soundtrack by remember { mutableStateOf<Uri?>(null) }
     var introTitle by remember { mutableStateOf("") }
     var overlayText by remember { mutableStateOf("") }
+    var smartHighlights by remember { mutableStateOf(false) }
 
     val musicPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -232,6 +233,7 @@ private fun ZoraEditorApp() {
                         Text("Teks di video (opsional)", color = Muted, style = MaterialTheme.typography.labelMedium)
                         OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(64) }, modifier = Modifier.fillMaxWidth(), enabled = !exporting, placeholder = { Text("Tulis caption singkat...") }, singleLine = true, shape = RoundedCornerShape(14.dp))
                         Text("Caption tampil sepanjang video.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("PILIH MOMEN TERBAIK", color = Color.White, fontWeight = FontWeight.SemiBold); Text("Analisis perubahan frame untuk memilih cuplikan paling aktif (maks. 12 detik).", color = Muted, style = MaterialTheme.typography.bodySmall) }; Switch(checked = smartHighlights, onCheckedChange = { smartHighlights = it }, enabled = !exporting) }
                         Text("Durasi setiap foto", color = Muted, style = MaterialTheme.typography.labelMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(2, 3, 4, 5, 7).forEach { seconds ->
@@ -358,6 +360,7 @@ private fun ZoraEditorApp() {
                                     soundtrack = soundtrack,
                                     introTitle = introTitle,
                                     overlayText = overlayText,
+                                    smartHighlights = smartHighlights,
                                     onStarted = {
                                         exporting = true
                                         exported = false
