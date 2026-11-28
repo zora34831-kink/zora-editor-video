@@ -8,24 +8,25 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.effect.Presentation
+import androidx.media3.effect.RgbFilter
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import java.io.File
 import java.io.FileInputStream
 
-/**
- * Creates a simple adaptive edit locally on the device:
- * images become 3.5 second clips, videos keep their original duration,
- * and all selected items are joined in the order selected.
- */
 @androidx.media3.common.util.UnstableApi
 class AutoEditEngine(private val context: Context) {
     fun export(
         sources: List<Uri>,
+        quality: String = "1080p",
+        ratio: String = "9:16",
+        filter: String = "Normal",
         onStarted: () -> Unit,
         onSuccess: (Uri) -> Unit,
         onFailure: (String) -> Unit
@@ -34,64 +35,50 @@ class AutoEditEngine(private val context: Context) {
             onFailure("Pilih minimal satu foto atau video.")
             return
         }
-
+        val (width, height) = when (ratio) {
+            "16:9" -> if (quality == "720p") 1280 to 720 else 1920 to 1080
+            "1:1" -> if (quality == "720p") 720 to 720 else 1080 to 1080
+            else -> if (quality == "720p") 720 to 1280 else 1080 to 1920
+        }
+        val videoEffects = buildList {
+            add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT))
+            if (filter == "Hitam putih") add(RgbFilter.createGrayscaleFilter())
+        }
         val editedItems = try {
             sources.mapNotNull { uri ->
                 val mime = context.contentResolver.getType(uri).orEmpty()
-                val mediaItem = if (mime.startsWith("image/")) {
-                    MediaItem.Builder()
-                        .setUri(uri)
-                        .setImageDurationMs(3_500)
-                        .build()
-                } else if (mime.startsWith("video/")) {
-                    MediaItem.fromUri(uri)
-                } else {
-                    null
+                val item = when {
+                    mime.startsWith("image/") -> MediaItem.Builder().setUri(uri).setImageDurationMs(3_500).build()
+                    mime.startsWith("video/") -> MediaItem.fromUri(uri)
+                    else -> null
                 }
-                mediaItem?.let { item ->
-                    EditedMediaItem.Builder(item)
-                        .setFrameRate(30)
-                        .build()
-                }
+                item?.let { EditedMediaItem.Builder(it).setFrameRate(30)
+                    .setEffects(Effects(emptyList(), videoEffects)).build() }
             }
         } catch (error: Exception) {
             onFailure(error.message ?: "Media tidak dapat dibaca.")
             return
         }
-
         if (editedItems.isEmpty()) {
-            onFailure("Format media tidak didukung. Pilih foto JPG/PNG atau video MP4 yang umum.")
+            onFailure("Format media tidak didukung. Pilih foto JPG/PNG atau video yang umum.")
             return
         }
-
         val outputDir = File(context.cacheDir, "zora_exports").apply { mkdirs() }
         val outputFile = File(outputDir, "ZORA_AUTO_EDIT_${System.currentTimeMillis()}.mp4")
         val sequence = EditedMediaItemSequence.Builder(editedItems).build()
         val composition = Composition.Builder(listOf(sequence)).build()
-
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                try {
-                    onSuccess(publishVideo(outputFile))
-                } catch (error: Exception) {
-                    onFailure(error.message ?: "Video selesai dibuat, tetapi gagal disimpan ke galeri.")
-                }
+                try { onSuccess(publishVideo(outputFile)) }
+                catch (error: Exception) { onFailure(error.message ?: "Gagal menyimpan video ke galeri.") }
             }
-
-            override fun onError(
-                composition: Composition,
-                exportResult: ExportResult,
-                exportException: ExportException
-            ) {
+            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                 outputFile.delete()
                 onFailure(exportException.message ?: "Proses ekspor gagal. Coba media lain.")
             }
         }
-
         try {
-            val transformer = Transformer.Builder(context)
-                .addListener(listener)
-                .build()
+            val transformer = Transformer.Builder(context).addListener(listener).build()
             onStarted()
             transformer.start(composition, outputFile.absolutePath)
         } catch (error: Exception) {
@@ -101,10 +88,7 @@ class AutoEditEngine(private val context: Context) {
     }
 
     private fun publishVideo(file: File): Uri {
-        if (!file.exists() || file.length() == 0L) {
-            throw IllegalStateException("File hasil ekspor kosong.")
-        }
-
+        if (!file.exists() || file.length() == 0L) throw IllegalStateException("File hasil ekspor kosong.")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
@@ -119,8 +103,7 @@ class AutoEditEngine(private val context: Context) {
                 resolver.openOutputStream(uri)?.use { output ->
                     FileInputStream(file).use { input -> input.copyTo(output) }
                 } ?: throw IllegalStateException("Tidak bisa menulis video.")
-                val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
-                resolver.update(uri, done, null, null)
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
                 file.delete()
                 return uri
             } catch (error: Exception) {
@@ -128,7 +111,6 @@ class AutoEditEngine(private val context: Context) {
                 throw error
             }
         }
-
         val folder = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
             ?: throw IllegalStateException("Penyimpanan video tidak tersedia.")
         val destination = File(folder, file.name)
