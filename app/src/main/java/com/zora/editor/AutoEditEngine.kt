@@ -66,8 +66,13 @@ class AutoEditEngine(private val context: Context) {
 
         val outputDir = File(context.cacheDir, "zora_exports").apply { mkdirs() }
         val outputFile = File(outputDir, "ZORA_AUTO_EDIT_${System.currentTimeMillis()}.mp4")
-        val sequence = EditedMediaItemSequence.withAudioAndVideoFrom(editedItems)
-        val composition = Composition.Builder(sequence).build()
+        val sequence = EditedMediaItemSequence.Builder(
+            setOf(
+                androidx.media3.common.C.TRACK_TYPE_AUDIO,
+                androidx.media3.common.C.TRACK_TYPE_VIDEO
+            )
+        ).addItems(editedItems).build()
+        val composition = Composition.Builder(listOf(sequence)).build()
 
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
