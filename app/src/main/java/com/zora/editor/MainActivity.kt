@@ -65,6 +65,7 @@ private fun ZoraEditorApp() {
     var filter by remember { mutableStateOf("Normal") }
     var photoDuration by remember { mutableIntStateOf(4) }
     var soundtrack by remember { mutableStateOf<Uri?>(null) }
+    var introTitle by remember { mutableStateOf("") }
 
     val musicPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -216,6 +217,17 @@ private fun ZoraEditorApp() {
                                     label = { Text(option) }, enabled = !exporting)
                             }
                         }
+                        Text("Judul pembuka (opsional)", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        OutlinedTextField(
+                            value = introTitle,
+                            onValueChange = { introTitle = it.take(48) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !exporting,
+                            placeholder = { Text("Contoh: Liburan akhir tahun") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        Text("Judul dibuat sebagai opening card sebelum klip pertama.", color = Muted, style = MaterialTheme.typography.bodySmall)
                         Text("Durasi setiap foto", color = Muted, style = MaterialTheme.typography.labelMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(2, 3, 4, 5, 7).forEach { seconds ->
@@ -340,6 +352,7 @@ private fun ZoraEditorApp() {
                                     filter = filter,
                                     photoDurationSeconds = photoDuration,
                                     soundtrack = soundtrack,
+                                    introTitle = introTitle,
                                     onStarted = {
                                         exporting = true
                                         exported = false
