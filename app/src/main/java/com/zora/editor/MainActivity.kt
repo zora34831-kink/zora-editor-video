@@ -66,6 +66,7 @@ private fun ZoraEditorApp() {
     var photoDuration by remember { mutableIntStateOf(4) }
     var soundtrack by remember { mutableStateOf<Uri?>(null) }
     var introTitle by remember { mutableStateOf("") }
+    var overlayText by remember { mutableStateOf("") }
 
     val musicPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -228,6 +229,9 @@ private fun ZoraEditorApp() {
                             shape = RoundedCornerShape(14.dp)
                         )
                         Text("Judul dibuat sebagai opening card sebelum klip pertama.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text("Teks di video (opsional)", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        OutlinedTextField(value = overlayText, onValueChange = { overlayText = it.take(64) }, modifier = Modifier.fillMaxWidth(), enabled = !exporting, placeholder = { Text("Tulis caption singkat...") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                        Text("Caption tampil sepanjang video.", color = Muted, style = MaterialTheme.typography.bodySmall)
                         Text("Durasi setiap foto", color = Muted, style = MaterialTheme.typography.labelMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(2, 3, 4, 5, 7).forEach { seconds ->
@@ -353,6 +357,7 @@ private fun ZoraEditorApp() {
                                     photoDurationSeconds = photoDuration,
                                     soundtrack = soundtrack,
                                     introTitle = introTitle,
+                                    overlayText = overlayText,
                                     onStarted = {
                                         exporting = true
                                         exported = false
