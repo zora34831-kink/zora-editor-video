@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.media.MediaMetadataRetriever
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -21,6 +22,8 @@ import androidx.media3.effect.Presentation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.TextOverlay
 import androidx.media3.effect.MatrixTransformation
+import androidx.media3.effect.AlphaScale
+import androidx.media3.effect.TimestampWrapper
 import androidx.media3.effect.RgbFilter
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -43,6 +46,7 @@ class AutoEditEngine(private val context: Context) {
         soundtrack: Uri? = null,
         introTitle: String = "",
         overlayText: String = "",
+        smartHighlights: Boolean = false,
         onStarted: () -> Unit,
         onSuccess: (Uri) -> Unit,
         onFailure: (String) -> Unit
@@ -65,21 +69,32 @@ class AutoEditEngine(private val context: Context) {
         val editedItems = try {
             val clips = sources.mapNotNull { uri ->
                 val mime = context.contentResolver.getType(uri).orEmpty()
+                val durationMs = if (mime.startsWith("video/")) readDurationMs(uri) else photoDurationSeconds * 1_000L
                 val item = when {
                     mime.startsWith("image/") -> MediaItem.Builder().setUri(uri).setImageDurationMs(photoDurationSeconds * 1_000L).build()
-                    mime.startsWith("video/") -> MediaItem.fromUri(uri)
+                    mime.startsWith("video/") -> if (smartHighlights) smartClip(uri, durationMs) else MediaItem.fromUri(uri)
                     else -> null
                 }
                 item?.let {
-                    val clipEffects = if (mime.startsWith("image/")) {
-                        videoEffects + MatrixTransformation { presentationTimeUs ->
+                    val clipEffects = buildList {
+                        addAll(videoEffects)
+                        if (mime.startsWith("image/")) add(MatrixTransformation { presentationTimeUs ->
                             val progress = (presentationTimeUs.toFloat() / (photoDurationSeconds * 1_000_000f)).coerceIn(0f, 1f)
                             val zoom = 1f + 0.06f * progress
                             Matrix().apply { postScale(zoom, zoom, width / 2f, height / 2f) }
+                        })
+                        val clipDurationUs = if (mime.startsWith("video/") && smartHighlights && durationMs > 12_000L) 12_000_000L else durationMs * 1_000L
+                        val fadeUs = minOf(250_000L, clipDurationUs / 4L)
+                        for (step in 0..3) {
+                            val from = step * fadeUs / 4L
+                            val to = (step + 1) * fadeUs / 4L
+                            if (fadeUs > 0L) {
+                                add(TimestampWrapper(AlphaScale((step + 1) * 0.25f), from, to))
+                                add(TimestampWrapper(AlphaScale(1f - (step + 1) * 0.25f), clipDurationUs - fadeUs + from, clipDurationUs - fadeUs + to))
+                            }
                         }
-                    } else videoEffects
-                    EditedMediaItem.Builder(it).setFrameRate(30)
-                        .setEffects(Effects(emptyList(), clipEffects)).build()
+                    }
+                    EditedMediaItem.Builder(it).setFrameRate(30).setEffects(Effects(emptyList(), clipEffects)).build()
                 }
             }
             if (introFile != null) {
@@ -134,6 +149,56 @@ class AutoEditEngine(private val context: Context) {
         }
     }
 
+    private fun readDurationMs(uri: Uri): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Exception) { 0L } finally {
+            try { retriever.release() } catch (_: Exception) { }
+        }
+    }
+
+    private fun smartClip(uri: Uri, durationMs: Long): MediaItem {
+        if (durationMs <= 15_000L) return MediaItem.fromUri(uri)
+        val retriever = MediaMetadataRetriever()
+        var bestSecond = 0L
+        try {
+            retriever.setDataSource(context, uri)
+            var previous: Bitmap? = null
+            var bestScore = -1.0
+            var second = 1L
+            while (second < durationMs / 1_000L - 1L) {
+                val frame = retriever.getFrameAtTime(second * 1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                if (frame != null) {
+                    val sample = Bitmap.createScaledBitmap(frame, 24, 24, true)
+                    if (sample !== frame) frame.recycle()
+                    val old = previous
+                    if (old != null) {
+                        var score = 0L
+                        for (y in 0 until 24) for (x in 0 until 24) {
+                            val a = old.getPixel(x, y); val b = sample.getPixel(x, y)
+                            val la = (AndroidColor.red(a) * 30 + AndroidColor.green(a) * 59 + AndroidColor.blue(a) * 11) / 100
+                            val lb = (AndroidColor.red(b) * 30 + AndroidColor.green(b) * 59 + AndroidColor.blue(b) * 11) / 100
+                            score += kotlin.math.abs(la - lb)
+                        }
+                        val normalized = score.toDouble() / 576.0
+                        if (normalized > bestScore) { bestScore = normalized; bestSecond = second }
+                        old.recycle()
+                    }
+                    previous = sample
+                }
+                second += 2L
+            }
+            previous?.recycle()
+        } catch (_: Exception) { bestSecond = 0L } finally {
+            try { retriever.release() } catch (_: Exception) { }
+        }
+        val endMs = minOf(durationMs, (bestSecond + 7L) * 1_000L)
+        val startMs = (endMs - 12_000L).coerceAtLeast(0L)
+        val clipping = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
+        return MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
+    }
     private fun createIntroCard(title: String, width: Int, height: Int): File {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
