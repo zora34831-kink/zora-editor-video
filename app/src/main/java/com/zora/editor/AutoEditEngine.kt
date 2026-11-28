@@ -13,7 +13,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.effect.Presentation
@@ -80,19 +79,17 @@ class AutoEditEngine(private val context: Context) {
             onFailure(error.message ?: "Media tidak dapat dibaca.")
             return
         }
-        val editedItems = clips
         if (editedItems.isEmpty()) {
             onFailure("Format media tidak didukung. Pilih foto JPG/PNG atau video yang umum.")
             return
         }
         val outputDir = File(context.cacheDir, "zora_exports").apply { mkdirs() }
         val outputFile = File(outputDir, "ZORA_AUTO_EDIT_${System.currentTimeMillis()}.mp4")
-        val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(editedItems)
+        val videoSequence = EditedMediaItemSequence.Builder(editedItems).build()
         val sequences = mutableListOf(videoSequence)
         if (soundtrack != null) {
             val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(soundtrack)).build()
-            val musicSequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
-                .addItems(listOf(audioItem))
+            val musicSequence = EditedMediaItemSequence.Builder(audioItem)
                 .setIsLooping(true)
                 .build()
             sequences.add(musicSequence)
