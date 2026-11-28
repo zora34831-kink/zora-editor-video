@@ -2,6 +2,7 @@ package com.zora.editor
 
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
@@ -19,6 +20,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.TextOverlay
+import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.RgbFilter
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -68,8 +70,17 @@ class AutoEditEngine(private val context: Context) {
                     mime.startsWith("video/") -> MediaItem.fromUri(uri)
                     else -> null
                 }
-                item?.let { EditedMediaItem.Builder(it).setFrameRate(30)
-                    .setEffects(Effects(emptyList(), videoEffects)).build() }
+                item?.let {
+                    val clipEffects = if (mime.startsWith("image/")) {
+                        videoEffects + MatrixTransformation { presentationTimeUs ->
+                            val progress = (presentationTimeUs.toFloat() / (photoDurationSeconds * 1_000_000f)).coerceIn(0f, 1f)
+                            val zoom = 1f + 0.06f * progress
+                            Matrix().apply { postScale(zoom, zoom, width / 2f, height / 2f) }
+                        }
+                    } else videoEffects
+                    EditedMediaItem.Builder(it).setFrameRate(30)
+                        .setEffects(Effects(emptyList(), clipEffects)).build()
+                }
             }
             if (introFile != null) {
                 val introMedia = MediaItem.Builder().setUri(Uri.fromFile(introFile))
