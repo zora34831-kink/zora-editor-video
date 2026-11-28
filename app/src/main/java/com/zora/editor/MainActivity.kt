@@ -21,6 +21,10 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -59,6 +63,18 @@ private fun ZoraEditorApp() {
     var quality by remember { mutableStateOf("1080p") }
     var ratio by remember { mutableStateOf("9:16") }
     var filter by remember { mutableStateOf("Normal") }
+    var photoDuration by remember { mutableIntStateOf(4) }
+    var soundtrack by remember { mutableStateOf<Uri?>(null) }
+
+    val musicPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            soundtrack = uri
+            status = "Musik latar dipilih dan akan diulang sepanjang video."
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -200,7 +216,31 @@ private fun ZoraEditorApp() {
                                     label = { Text(option) }, enabled = !exporting)
                             }
                         }
-                        Text("Pengaturan ini diterapkan saat video dirender.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text("Durasi setiap foto", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(2, 3, 4, 5, 7).forEach { seconds ->
+                                FilterChip(selected = photoDuration == seconds, onClick = { photoDuration = seconds },
+                                    label = { Text("${seconds}s") }, enabled = !exporting)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { musicPicker.launch(arrayOf("audio/*")) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !exporting,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Rounded.MusicNote, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (soundtrack == null) "TAMBAH MUSIK LATAR" else "GANTI MUSIK LATAR")
+                        }
+                        if (soundtrack != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Musik latar aktif", color = Cyan, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { soundtrack = null }, enabled = !exporting) { Text("Hapus") }
+                            }
+                        }
+                        Text("Musik akan diulang mengikuti durasi video. Suara asli klip tetap dipertahankan.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text("Pengaturan diterapkan saat video dirender.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
 
@@ -249,7 +289,17 @@ private fun ZoraEditorApp() {
                                 Text(if (mime.startsWith("video/")) "VIDEO ${index + 1}" else "FOTO ${index + 1}", color = Color.White, fontWeight = FontWeight.SemiBold)
                                 Text(uri.lastPathSegment?.substringAfterLast('/') ?: "Media dipilih", color = Muted, maxLines = 1, style = MaterialTheme.typography.bodySmall)
                             }
-                            Text("${index + 1}", color = Cyan, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { if (index > 0) media = media.toMutableList().also { val item = it.removeAt(index); it.add(index - 1, item) } }, enabled = !exporting && index > 0) {
+                                    Icon(Icons.Rounded.ArrowUpward, "Naikkan", tint = Cyan)
+                                }
+                                IconButton(onClick = { if (index < media.lastIndex) media = media.toMutableList().also { val item = it.removeAt(index); it.add(index + 1, item) } }, enabled = !exporting && index < media.lastIndex) {
+                                    Icon(Icons.Rounded.ArrowDownward, "Turunkan", tint = Cyan)
+                                }
+                                IconButton(onClick = { media = media.toMutableList().also { it.removeAt(index) }; exported = false }, enabled = !exporting) {
+                                    Icon(Icons.Rounded.Delete, "Hapus", tint = Color(0xFFFF7B83))
+                                }
+                            }
                         }
                     }
                 }
@@ -288,6 +338,8 @@ private fun ZoraEditorApp() {
                                     quality = quality,
                                     ratio = ratio,
                                     filter = filter,
+                                    photoDurationSeconds = photoDuration,
+                                    soundtrack = soundtrack,
                                     onStarted = {
                                         exporting = true
                                         exported = false
