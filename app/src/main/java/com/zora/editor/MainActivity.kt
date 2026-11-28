@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun ZoraEditorApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
