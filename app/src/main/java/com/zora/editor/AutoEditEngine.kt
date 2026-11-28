@@ -85,11 +85,12 @@ class AutoEditEngine(private val context: Context) {
         }
         val outputDir = File(context.cacheDir, "zora_exports").apply { mkdirs() }
         val outputFile = File(outputDir, "ZORA_AUTO_EDIT_${System.currentTimeMillis()}.mp4")
-        val videoSequence = EditedMediaItemSequence.Builder(editedItems).build()
+        val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(editedItems)
         val sequences = mutableListOf(videoSequence)
         if (soundtrack != null) {
             val audioItem = EditedMediaItem.Builder(MediaItem.fromUri(soundtrack)).build()
-            val musicSequence = EditedMediaItemSequence.Builder(audioItem)
+            val musicSequence = EditedMediaItemSequence.withAudioFrom(listOf(audioItem))
+                .buildUpon()
                 .setIsLooping(true)
                 .build()
             sequences.add(musicSequence)
