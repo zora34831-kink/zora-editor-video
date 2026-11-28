@@ -1,6 +1,13 @@
 package com.zora.editor
 
 import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -30,6 +37,7 @@ class AutoEditEngine(private val context: Context) {
         filter: String = "Normal",
         photoDurationSeconds: Int = 4,
         soundtrack: Uri? = null,
+        introTitle: String = "",
         onStarted: () -> Unit,
         onSuccess: (Uri) -> Unit,
         onFailure: (String) -> Unit
@@ -47,8 +55,9 @@ class AutoEditEngine(private val context: Context) {
             add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT))
             if (filter == "Hitam putih") add(RgbFilter.createGrayscaleFilter())
         }
+        val introFile = if (introTitle.isNotBlank()) createIntroCard(introTitle.trim(), width, height) else null
         val editedItems = try {
-            sources.mapNotNull { uri ->
+            val clips = sources.mapNotNull { uri ->
                 val mime = context.contentResolver.getType(uri).orEmpty()
                 val item = when {
                     mime.startsWith("image/") -> MediaItem.Builder().setUri(uri).setImageDurationMs(photoDurationSeconds * 1_000L).build()
@@ -58,10 +67,20 @@ class AutoEditEngine(private val context: Context) {
                 item?.let { EditedMediaItem.Builder(it).setFrameRate(30)
                     .setEffects(Effects(emptyList(), videoEffects)).build() }
             }
+            if (introFile != null) {
+                val introMedia = MediaItem.Builder().setUri(Uri.fromFile(introFile))
+                    .setImageDurationMs(photoDurationSeconds * 1_000L).build()
+                val introEffects = Effects(emptyList(), videoEffects)
+                clips.toMutableList().apply {
+                    add(0, EditedMediaItem.Builder(introMedia).setFrameRate(30).setEffects(introEffects).build())
+                }
+            } else clips
         } catch (error: Exception) {
+            introFile?.delete()
             onFailure(error.message ?: "Media tidak dapat dibaca.")
             return
         }
+        val editedItems = clips
         if (editedItems.isEmpty()) {
             onFailure("Format media tidak didukung. Pilih foto JPG/PNG atau video yang umum.")
             return
@@ -81,11 +100,13 @@ class AutoEditEngine(private val context: Context) {
         val composition = Composition.Builder(sequences).build()
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                introFile?.delete()
                 try { onSuccess(publishVideo(outputFile)) }
                 catch (error: Exception) { onFailure(error.message ?: "Gagal menyimpan video ke galeri.") }
             }
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                 outputFile.delete()
+                introFile?.delete()
                 onFailure(exportException.message ?: "Proses ekspor gagal. Coba media lain.")
             }
         }
@@ -97,6 +118,44 @@ class AutoEditEngine(private val context: Context) {
             outputFile.delete()
             onFailure(error.message ?: "Tidak dapat memulai proses ekspor.")
         }
+    }
+
+    private fun createIntroCard(title: String, width: Int, height: Int): File {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
+            intArrayOf(AndroidColor.rgb(7, 19, 33), AndroidColor.rgb(20, 65, 87), AndroidColor.rgb(7, 19, 33)),
+            null, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        paint.shader = null
+        paint.color = AndroidColor.rgb(66, 221, 245)
+        paint.textSize = width * 0.035f
+        paint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText("ZORA EDITOR", width / 2f, height * 0.39f, paint)
+        paint.color = AndroidColor.WHITE
+        paint.textSize = width * 0.065f
+        paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        val maxWidth = width * 0.82f
+        val words = title.split(" ")
+        val lines = mutableListOf<String>()
+        var line = ""
+        for (word in words) {
+            val candidate = if (line.isEmpty()) word else "$line $word"
+            if (paint.measureText(candidate) > maxWidth && line.isNotEmpty()) {
+                lines.add(line)
+                line = word
+            } else line = candidate
+        }
+        if (line.isNotEmpty()) lines.add(line)
+        val lineHeight = paint.textSize * 1.25f
+        val startY = height * 0.52f - (lines.size - 1) * lineHeight / 2f
+        lines.forEachIndexed { index, value -> canvas.drawText(value, width / 2f, startY + index * lineHeight, paint) }
+        val file = File(context.cacheDir, "zora_intro_${System.currentTimeMillis()}.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        return file
     }
 
     private fun publishVideo(file: File): Uri {
