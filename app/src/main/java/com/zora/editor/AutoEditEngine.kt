@@ -22,6 +22,7 @@ import java.io.FileInputStream
  * images become 3.5 second clips, videos keep their original duration,
  * and all selected items are joined in the order selected.
  */
+@androidx.media3.common.util.UnstableApi
 class AutoEditEngine(private val context: Context) {
     fun export(
         sources: List<Uri>,
