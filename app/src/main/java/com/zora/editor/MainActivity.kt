@@ -56,6 +56,9 @@ private fun ZoraEditorApp() {
     var status by remember { mutableStateOf("Pilih beberapa foto dan video. Semua proses dilakukan di perangkat.") }
     var exporting by remember { mutableStateOf(false) }
     var exported by remember { mutableStateOf(false) }
+    var quality by remember { mutableStateOf("1080p") }
+    var ratio by remember { mutableStateOf("9:16") }
+    var filter by remember { mutableStateOf("Normal") }
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -169,6 +172,39 @@ private fun ZoraEditorApp() {
                 }
 
                 item {
+                    Column(
+                        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp))
+                            .border(1.dp, Color.White.copy(alpha = .07f), RoundedCornerShape(20.dp))
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("PENGATURAN AUTO EDIT", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Kualitas ekspor", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("720p", "1080p").forEach { option ->
+                                FilterChip(selected = quality == option, onClick = { quality = option },
+                                    label = { Text(option) }, enabled = !exporting)
+                            }
+                        }
+                        Text("Rasio video", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("9:16", "16:9", "1:1").forEach { option ->
+                                FilterChip(selected = ratio == option, onClick = { ratio = option },
+                                    label = { Text(option) }, enabled = !exporting)
+                            }
+                        }
+                        Text("Filter warna", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Normal", "Hitam putih").forEach { option ->
+                                FilterChip(selected = filter == option, onClick = { filter = option },
+                                    label = { Text(option) }, enabled = !exporting)
+                            }
+                        }
+                        Text("Pengaturan ini diterapkan saat video dirender.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.PhotoLibrary, null, tint = Cyan)
                         Spacer(Modifier.width(8.dp))
@@ -249,6 +285,9 @@ private fun ZoraEditorApp() {
                             if (!exporting && media.isNotEmpty()) {
                                 AutoEditEngine(context).export(
                                     sources = media,
+                                    quality = quality,
+                                    ratio = ratio,
+                                    filter = filter,
                                     onStarted = {
                                         exporting = true
                                         exported = false
